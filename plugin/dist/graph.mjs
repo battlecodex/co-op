@@ -5710,9 +5710,10 @@ function basesOf(node, java) {
 }
 function givenBy(node, java) {
   const type = node.type === "enum_declaration" ? "Enum" : null;
-  if (java) return ["java.lang.Object", ...type ? ["java.lang.Enum"] : []];
+  const record = node.type === "record_declaration";
+  if (java) return ["java.lang.Object", ...type ? ["java.lang.Enum"] : [], ...record ? ["java.lang.Record"] : []];
   const struct = type || node.type === "struct_declaration" || node.children.some((child) => child?.type === "struct");
-  return ["System.Object", ...type ? ["System.Enum"] : [], ...struct ? ["System.Nullable"] : [], ...node.type === "record_declaration" ? ["record"] : []];
+  return ["System.Object", ...type ? ["System.Enum"] : [], ...struct ? ["System.Nullable"] : [], ...record ? ["record"] : []];
 }
 function membersOf2(type, java) {
   const inner = (at) => named(at).flatMap((child) => AROUND.has(child.type) ? inner(child) : [child]);

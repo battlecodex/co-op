@@ -1498,6 +1498,53 @@ test('Java: what a file uses, by the types it declares; silent where the text do
   assert.deepEqual(asked('A.java', 'class A { A(int a) {} void f(int b, String... c) {} void g(int d) {} void g() {} int h(final int e, A i) { return 1; } record R(int j, int k) {} }'), { 'A.A': 'a', 'A.h': 'e,i', 'A.R.R': 'j,k', 'A.R.j': '', 'A.R.k': '' });
   assert.deepEqual(extract('A.java', 'class A extends b.B<C> implements D { } @Data class E { } interface F extends G, H { }').bases, { A: ['b.B', 'D', 'java.lang.Object'], E: ['?', 'java.lang.Object'], F: ['G', 'H', 'java.lang.Object'] });
   assert.deepEqual(extract('A.java', 'enum A { B }').bases, { A: ['java.lang.Object', 'java.lang.Enum'] });
+  assert.deepEqual(extract('A.java', 'record A(int b) { }').bases, { A: ['java.lang.Object', 'java.lang.Record'] });
+});
+
+test('Java: a member after a part of a record is told when renamed or removed (#909)', async (t) => {
+  const files = {
+    'shop/Buyer.java': 'package shop;\npublic class Buyer { public String getName() { return ""; } }\n',
+    'shop/Other.java': 'package shop;\npublic class Other { public String getName() { return ""; } }\n',
+    'shop/Priced.java': 'package shop;\npublic interface Priced { }\n',
+    'shop/Order.java': 'package shop;\npublic record Order(Buyer buyer) { }\n',
+    'shop/PricedOrder.java': 'package shop;\npublic record PricedOrder(Buyer buyer) implements Priced { }\n',
+    'shop/OwnOrder.java': 'package shop;\npublic record OwnOrder(Buyer buyer) { public Buyer buyer() { return buyer; } }\n',
+    'shop/OverloadedOrder.java': 'package shop;\npublic record OverloadedOrder(Buyer buyer) { public Other buyer(int x) { return new Other(); } }\n',
+    'shop/Cart.java': 'package shop;\npublic record Cart(Order order) { public Order first() { return order; } }\n',
+    'shop/Base.java': 'package shop;\npublic class Base { public Other buyer() { return new Other(); } }\n',
+    'shop/FieldOnly.java': 'package shop;\npublic class FieldOnly { private Buyer buyer; }\n',
+    'shop/FieldOverBase.java': 'package shop;\npublic class FieldOverBase extends Base { private Buyer buyer; }\n',
+  };
+  const renamed = { 'shop/Buyer.java': files['shop/Buyer.java'].replace('getName', 'fullName') };
+  const removed = { 'shop/Buyer.java': 'package shop;\npublic class Buyer { }\n' };
+  const mail = (params, body) => `package shop;\nclass Mail { String to(${params}) { ${body} } }\n`;
+
+  for (const [params, body] of [
+    ['Order order', 'return order.buyer().getName();'],
+    ['Cart cart', 'return cart.order().buyer().getName();'],
+    ['Cart cart', 'return cart.first().buyer().getName();'],
+    ['Order order', 'var buyer = order.buyer(); return buyer.getName();'],
+    ['Cart cart', 'var order = cart.order(); return order.buyer().getName();'],
+    ['Cart cart', 'var order = cart.first(); var buyer = order.buyer(); return buyer.getName();'],
+    ['PricedOrder order', 'return order.buyer().getName();'],
+    ['OwnOrder order', 'return order.buyer().getName();'],
+  ]) {
+    assert.deepEqual(await told(t, files, renamed, 'shop/Mail.java', mail(params, body)), ['Buyer.getName'], `${params}: ${body} (renamed)`);
+    assert.deepEqual(await told(t, files, removed, 'shop/Mail.java', mail(params, body)), ['Buyer.getName'], `${params}: ${body} (removed)`);
+  }
+
+  // Silent when a class has a field of that name and no such method, also over a base method of another type.
+  for (const params of ['FieldOnly one', 'FieldOverBase one', 'OverloadedOrder one']) {
+    assert.deepEqual(await told(t, files, renamed, 'shop/Mail.java', mail(params, 'return one.buyer().getName();')), [], params);
+    assert.deepEqual(await told(t, files, { 'shop/Other.java': files['shop/Other.java'].replace('getName', 'fullName') }, 'shop/Mail.java', mail(params, 'return one.buyer().getName();')), [], `${params} (Other)`);
+  }
+
+  // Renaming the record component itself is still told.
+  const orderRenamed = { 'shop/Order.java': files['shop/Order.java'].replace('Buyer buyer', 'Buyer customer') };
+  assert.deepEqual(await told(t, files, orderRenamed, 'shop/Mail.java', mail('Order order', 'return order.buyer().getName();')), ['Order.buyer']);
+  assert.deepEqual(await told(t, files, orderRenamed, 'shop/Mail.java', mail('Order order', 'return String.valueOf(order.buyer());')), ['Order.buyer']);
+  // Also when Buyer.getName is renamed at the same time: Order.buyer is gone, so do not claim through it.
+  assert.deepEqual(await told(t, files, { ...orderRenamed, ...renamed }, 'shop/Mail.java', mail('Order order', 'return order.buyer().getName();')), ['Order.buyer']);
 });
 
 const SHARP = {
