@@ -1526,6 +1526,60 @@ test('Rust: declarations by their type, uses by the paths of modules (#140)', (t
   assert.equal(at('src/desk.rs', 'std::fmt'), null);
 });
 
+test('Rust: tests, examples and benches inside src/ are ordinary modules (#841)', () => {
+  const files = new Set([
+    'src/lib.rs',
+    'src/store.rs',
+    'src/desk/mod.rs',
+    'src/desk/tests/mod.rs',
+    'src/desk/tests/level.rs',
+    'src/desk/examples/sample.rs',
+    'src/desk/benches/bench.rs',
+    'src/desk/checks/level.rs',
+    'src/desk/bin/helper.rs',
+    'src/tests/mod.rs',
+    'src/tests/level.rs',
+    'src/tests/store.rs',
+    'tests/all.rs',
+    'examples/demo.rs',
+    'benches/fast.rs',
+    'src/bin/shop.rs',
+    'crates/shed/src/lib.rs',
+    'crates/shed/src/store.rs',
+    'crates/shed/src/bin/shop.rs',
+    'crates/shed/tests/all.rs',
+  ]);
+  const crates = [['shed', 'src/lib.rs'], ['other', 'crates/shed/src/lib.rs']];
+  const at = (from, path, set = files) => resolveAmong(from, path, set, { paths: [], crates });
+
+  // Inside src/desk/ (with src/desk/mod.rs)
+  for (const file of ['src/desk/checks/level.rs', 'src/desk/tests/level.rs', 'src/desk/examples/sample.rs', 'src/desk/benches/bench.rs', 'src/desk/bin/helper.rs']) {
+    assert.equal(at(file, 'crate::store'), 'src/store.rs', `${file} crate::store`);
+    assert.equal(at(file, 'self'), file, `${file} self`);
+  }
+  assert.equal(at('src/desk/tests/level.rs', 'super'), 'src/desk/tests/mod.rs');
+  assert.equal(at('src/desk/tests/level.rs', 'super::super'), 'src/desk/mod.rs');
+
+  // Same when the parent module is src/desk.rs instead of src/desk/mod.rs
+  const fileModule = new Set([...files].filter((f) => f !== 'src/desk/mod.rs').concat('src/desk.rs'));
+  assert.equal(at('src/desk/tests/level.rs', 'crate::store', fileModule), 'src/store.rs');
+  assert.equal(at('src/desk/tests/level.rs', 'self', fileModule), 'src/desk/tests/level.rs');
+  assert.equal(at('src/desk/tests/level.rs', 'super', fileModule), 'src/desk/tests/mod.rs');
+  assert.equal(at('src/desk/tests/level.rs', 'super::super', fileModule), 'src/desk.rs');
+
+  // src/tests/level.rs resolves crate::store to src/store.rs, not src/tests/store.rs
+  assert.equal(at('src/tests/level.rs', 'crate::store'), 'src/store.rs');
+  assert.equal(at('src/tests/level.rs', 'self'), 'src/tests/level.rs');
+  assert.equal(at('src/tests/level.rs', 'super'), 'src/tests/mod.rs');
+  assert.equal(at('src/tests/level.rs', 'super::super'), 'src/lib.rs');
+
+  // Files beside src/, and under src/bin/, remain roots of their own
+  for (const root of ['tests/all.rs', 'examples/demo.rs', 'benches/fast.rs', 'src/bin/shop.rs', 'crates/shed/tests/all.rs', 'crates/shed/src/bin/shop.rs']) {
+    assert.equal(at(root, 'crate'), root, `${root} crate`);
+    assert.equal(at(root, 'crate::store'), null, `${root} crate::store`);
+  }
+});
+
 test('Rust: what a file uses, and what it gives; silent where the text does not tell (#140)', () => {
   const inside = (code) => extract('src/use.rs', `use crate::store::{self, open, Loan, Kind};\n${code}\n`, 'imports').imports.map((i) => `${i.imported}${i.calls ? `(${i.calls})` : ''}`).filter((name) => !/^(store|open|Loan|Kind)$/.test(name));
   assert.deepEqual(inside('fn f(l: &mut Loan, b: Box<Loan>) { l.sign(1); b.due; open(1, 2); store::close(); Loan::new(1); if let Kind::Out(x) = k {} let Loan { kind, .. } = l; }'), ['Loan.sign(2)', 'Loan.due', 'open(2)', 'close(0)', 'Loan.new(1)', 'Kind.Out', 'Loan.kind']);

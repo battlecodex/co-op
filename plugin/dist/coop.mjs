@@ -1413,7 +1413,7 @@ var Relay = class {
 };
 
 // packages/daemon/src/config.ts
-var BUILD = true ? "2.0.7+0378926c70" : "dev";
+var BUILD = true ? "2.0.7+0435f470d6" : "dev";
 function env(...names) {
   for (const name of names) {
     const value = process.env[name]?.trim();
@@ -1740,7 +1740,7 @@ function goPackage(from, specifier, modules = []) {
 function rustModule(from, specifier, candidates, crates2 = []) {
   const first = (paths) => paths.map((path) => posix.normalize(path)).find((path) => candidates.has(path)) ?? null;
   const rootIn = (dir) => crates2.find(([, file]) => posix.dirname(file) === dir && candidates.has(file))?.[1] ?? first([`${dir}/lib.rs`, `${dir}/main.rs`]);
-  const isRoot = (file) => /(^|\/)(lib|main|build)\.rs$|(^|\/)(tests|examples|benches|bin)\/[^/]+\.rs$/.test(file) || crates2.some(([, root2]) => root2 === file);
+  const isRoot = (file) => /(^|\/)(lib|main|build)\.rs$|(^|\/)src\/bin\/[^/]+\.rs$/.test(file) || !/(^|\/)src\//.test(file) && /(^|\/)(tests|examples|benches)\/[^/]+\.rs$/.test(file) || crates2.some(([, root2]) => root2 === file);
   const child = (file, name) => {
     const dir = isRoot(file) || file.endsWith("/mod.rs") ? posix.dirname(file) : file.slice(0, -3);
     return first([`${dir}/${name}.rs`, `${dir}/${name}/mod.rs`]);

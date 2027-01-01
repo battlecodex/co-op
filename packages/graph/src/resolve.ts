@@ -70,8 +70,11 @@ export function goPackage(from: string, specifier: string, modules: readonly GoM
 function rustModule(from: string, specifier: string, candidates: ReadonlySet<string>, crates: readonly [string, string][] = []): string | null {
   const first = (paths: string[]): string | null => paths.map((path) => posix.normalize(path)).find((path) => candidates.has(path)) ?? null;
   const rootIn = (dir: string): string | null => crates.find(([, file]) => posix.dirname(file) === dir && candidates.has(file))?.[1] ?? first([`${dir}/lib.rs`, `${dir}/main.rs`]);
-  /** Each file of these folders is a program of its own. */
-  const isRoot = (file: string): boolean => /(^|\/)(lib|main|build)\.rs$|(^|\/)(tests|examples|benches|bin)\/[^/]+\.rs$/.test(file) || crates.some(([, root]) => root === file);
+  /** Each file of `tests/`, `examples/` or `benches/` beside `src/`, and of `src/bin/`, is a program of its own. */
+  const isRoot = (file: string): boolean =>
+    /(^|\/)(lib|main|build)\.rs$|(^|\/)src\/bin\/[^/]+\.rs$/.test(file) ||
+    (!/(^|\/)src\//.test(file) && /(^|\/)(tests|examples|benches)\/[^/]+\.rs$/.test(file)) ||
+    crates.some(([, root]) => root === file);
   const child = (file: string, name: string): string | null => {
     const dir = isRoot(file) || file.endsWith('/mod.rs') ? posix.dirname(file) : file.slice(0, -3);
     return first([`${dir}/${name}.rs`, `${dir}/${name}/mod.rs`]);
